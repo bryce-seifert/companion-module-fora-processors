@@ -73,8 +73,8 @@ const COLOR_PRESET_LABELS = new Map([
 	[12, 'Preset 03: S-Gamut/Gamut3'],
 ])
 
-// Each FS names its own slots. Gamma User 01-10 are ids 1-10; the colour space ids 0-6 are all
-// named, the two standard colourimetries included.
+// Each FS names its own slots. Gamma User 01-10 are ids 1-10; the color space ids 0-6 are all
+// named, the two standard colorimetries included.
 const fa9600LabelSources = (fs: 1 | 2): ChoiceLabelSource[] => {
 	const lut1d = `root/video/fs-${fs}/color-processor/gamma-color/lut-1d-color`
 	return [
