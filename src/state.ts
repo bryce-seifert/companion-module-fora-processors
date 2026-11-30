@@ -2,7 +2,7 @@ import type { CompanionVariableValue, CompanionVariableValues } from '@companion
 import { buildFa1616Definitions } from './definitions/fa1616.js'
 import { buildFa9600Definitions } from './definitions/fa9600.js'
 import { relabelChoices, withDeviceChoices, type EnumChoice, type EnumSpec } from './definitions/controls.js'
-import { controlKey as controlKeyOf, type VariableDefinition, type VariableId } from './definitions/shared.js'
+import type { VariableDefinition, VariableId } from './definitions/shared.js'
 import type { ModuleInstance } from './main.js'
 import type { ModelId } from './models.js'
 
@@ -20,7 +20,7 @@ export {
 	type VariableId,
 } from './definitions/shared.js'
 
-/** Enum labels read from the device, keyed by control key then by the enum's own id. */
+/** Enum labels read from the device, keyed by variable id then by the enum's own id. */
 export type ChoiceLabels = ReadonlyMap<string, ReadonlyMap<number, string>>
 
 /**
@@ -48,26 +48,32 @@ export function buildDefinitions(model: ModelId | undefined, fit: DeviceFit): Va
 	const definitions = model === '1616' ? buildFa1616Definitions() : buildFa9600Definitions()
 	if (fit.labels.size === 0 && fit.perInstance.size === 0) return definitions
 
-	// Instances of a parameter share one spec object; keep that so the relabelled spec is built once.
-	const relabelled = new Map<EnumSpec, EnumSpec>()
+	// Instances of a parameter share one spec object; keep that so each relabelled spec is built once.
+	// FS1 and FS2 share a spec but name their slots separately, so the cache is per label set.
+	const relabelled = new Map<ReadonlyMap<number, string>, Map<EnumSpec, EnumSpec>>()
 	// Instances offering the same list share a spec too, so they share one value field in the UI.
-	const enumerated = new Map<string, EnumSpec>()
+	const enumerated = new Map<EnumSpec, Map<string, EnumSpec>>()
 	return definitions.map((def) => {
 		if (def.control.kind !== 'enum') return def
 
-		const labels = fit.labels.get(controlKeyOf(def))
+		const labels = fit.labels.get(def.id)
 		let spec = def.control
 		if (labels) {
 			const base = spec
-			spec = relabelled.get(base) ?? relabelChoices(base, labels)
-			relabelled.set(base, spec)
+			const cache = relabelled.get(labels) ?? new Map<EnumSpec, EnumSpec>()
+			spec = cache.get(base) ?? relabelChoices(base, labels)
+			cache.set(base, spec)
+			relabelled.set(labels, cache)
 		}
 
 		const instanceChoices = fit.perInstance.get(def.id)
 		if (instanceChoices) {
-			const signature = `${controlKeyOf(def)}:${JSON.stringify(instanceChoices)}`
-			spec = enumerated.get(signature) ?? withDeviceChoices(spec, instanceChoices)
-			enumerated.set(signature, spec)
+			const base = spec
+			const signature = JSON.stringify(instanceChoices)
+			const cache = enumerated.get(base) ?? new Map<string, EnumSpec>()
+			spec = cache.get(signature) ?? withDeviceChoices(base, instanceChoices)
+			cache.set(signature, spec)
+			enumerated.set(base, cache)
 		}
 		return spec === def.control ? def : { ...def, control: spec }
 	})

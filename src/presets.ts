@@ -19,6 +19,7 @@ import {
 	type SelectorCombo,
 } from './logical-controls.js'
 import type { ModuleInstance } from './main.js'
+import { getModelSpec } from './models.js'
 
 const BUTTON_TEXT = combineRgb(255, 255, 255)
 const BUTTON_BG = combineRgb(0, 0, 0)
@@ -234,6 +235,7 @@ function addPathRoutingEnum(
 	interactive: boolean,
 	showsFeedback: boolean,
 	presetChoices: PresetChoices,
+	choiceText: ChoiceText,
 ): void {
 	const categorySelectors = logical.selectors.filter((selector) => !PATH_ROUTING_HEADER_DIMS.has(selector.dim))
 	const headerSelectors = logical.selectors.filter((selector) => PATH_ROUTING_HEADER_DIMS.has(selector.dim))
@@ -252,13 +254,14 @@ function addPathRoutingEnum(
 
 			addDivider(presets, comboKey, category, headerContext || `${logical.name} ${categoryContext}`)
 
-			const variant = specVariantFor(logical, presetTarget(logical, comboOptions))
+			const target = presetTarget(logical, comboOptions)
+			const variant = specVariantFor(logical, target)
 			for (const choice of presetChoices(variant.spec)) {
 				addEnumChoiceButton(presets, logical, interactive, showsFeedback, {
 					presetKey: `${comboKey}_${choice.id}`,
 					category,
 					name: `${logical.name} ${categoryContext}${headerContext ? ` ${headerContext}` : ''}: ${choice.label}`,
-					buttonText: `${buttonContext}\n${choice.label}`,
+					buttonText: `${buttonContext}\n${choiceText(target, choice)}`,
 					options: { ...comboOptions, [variant.fieldId]: choice.id },
 				})
 			}
@@ -269,12 +272,35 @@ function addPathRoutingEnum(
 // The choices of one spec variant that get a preset button each.
 type PresetChoices = (spec: ControlSpec) => readonly EnumChoice[]
 
+// How a choice reads on the button of the preset targeting `variableId`.
+type ChoiceText = (variableId: string, choice: EnumChoice) => string
+
+// A slot the unit lets the user rename (FA-9600 LUT names) shows the variable carrying its name, so
+// a button already placed follows a rename. Slots whose name isn't also a variable keep the label.
+function choiceTextFor(self: ModuleInstance): ChoiceText {
+	const variableByPath = new Map(self.definitions.map((def) => [def.path, def.id]))
+	const refs = new Map<string, Map<number, string>>()
+	for (const source of getModelSpec(self.config.model).choiceLabelSources) {
+		for (const [choiceId, path] of source.labelPaths) {
+			const labelVariable = variableByPath.get(path)
+			if (labelVariable === undefined) continue
+			for (const variableId of source.variableIds) {
+				const byChoice = refs.get(variableId) ?? new Map<number, string>()
+				byChoice.set(choiceId, `$(${self.label}:${labelVariable})`)
+				refs.set(variableId, byChoice)
+			}
+		}
+	}
+	return (variableId, choice) => refs.get(variableId)?.get(choice.id) ?? choice.label
+}
+
 function addSimpleEnum(
 	presets: CompanionPresetDefinitions,
 	logical: LogicalControl,
 	interactive: boolean,
 	showsFeedback: boolean,
 	presetChoices: PresetChoices,
+	choiceText: ChoiceText,
 ): void {
 	const actionLabel = EVENT_ACTION_LABEL[logical.key]
 
@@ -282,7 +308,8 @@ function addSimpleEnum(
 		addDivider(presets, `${logical.key}${slice.keySuffix}`, slice.category, logical.name)
 
 		// Each FS can offer its own choices (Video Input Loss Mode), in its own value field.
-		const variant = specVariantFor(logical, presetTarget(logical, slice.options))
+		const target = presetTarget(logical, slice.options)
+		const variant = specVariantFor(logical, target)
 		for (const choice of presetChoices(variant.spec)) {
 			const options = { ...slice.options, [variant.fieldId]: choice.id }
 			// Skip the prefix when the choice label already starts with it.
@@ -292,14 +319,19 @@ function addSimpleEnum(
 				category: slice.category,
 				name: prefix ? `${prefix} ${choice.label}` : `${logical.name}: ${choice.label}`,
 				// Event actions keep LOAD/SAVE as the label line; everything else uses the control name.
-				buttonText: `${prefix ?? logical.name}\n${choice.label}`,
+				buttonText: `${prefix ?? logical.name}\n${choiceText(target, choice)}`,
 				options,
 			})
 		}
 	}
 }
 
-function addEnum(presets: CompanionPresetDefinitions, logical: LogicalControl, interactive: boolean): void {
+function addEnum(
+	presets: CompanionPresetDefinitions,
+	logical: LogicalControl,
+	interactive: boolean,
+	choiceText: ChoiceText,
+): void {
 	if (logical.spec.kind !== 'enum') return
 
 	const limit = logical.category === CATEGORY.EVENT_MEMORY ? EVENT_PRESET_LIMIT : undefined
@@ -309,11 +341,11 @@ function addEnum(presets: CompanionPresetDefinitions, logical: LogicalControl, i
 	const isPathRouting = logical.category === CATEGORY.PATH_ROUTING && logical.selectors.length > 0
 
 	if (isPathRouting) {
-		addPathRoutingEnum(presets, logical, interactive, showsFeedback, presetChoices)
+		addPathRoutingEnum(presets, logical, interactive, showsFeedback, presetChoices, choiceText)
 		return
 	}
 
-	addSimpleEnum(presets, logical, interactive, showsFeedback, presetChoices)
+	addSimpleEnum(presets, logical, interactive, showsFeedback, presetChoices, choiceText)
 }
 
 /**
@@ -414,6 +446,7 @@ function addString(self: ModuleInstance, presets: CompanionPresetDefinitions, lo
 export function UpdatePresets(self: ModuleInstance): void {
 	const presets: CompanionPresetDefinitions = {}
 	const actionControls = new Map(self.actionControls.map((logical) => [logical.key, logical]))
+	const choiceText = choiceTextFor(self)
 
 	for (const listed of self.logicalControls) {
 		if (listed.category === CATEGORY.METADATA_LABELING) continue
@@ -429,7 +462,7 @@ export function UpdatePresets(self: ModuleInstance): void {
 				break
 			case 'enum':
 				// addEnum manages its own divider(s) — Path & Routing / FS enums split into one per instance.
-				addEnum(presets, logical, interactive)
+				addEnum(presets, logical, interactive, choiceText)
 				break
 			case 'number':
 				addNumber(self, presets, logical, interactive)

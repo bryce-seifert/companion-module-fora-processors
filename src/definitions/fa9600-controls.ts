@@ -325,7 +325,7 @@ export const FA9600_CONTROLS: Record<string, ControlSpec> = {
 		[10, 'SDI Output Mute (Link)'],
 		[11, 'SDI Output Mute (Sep)'],
 	]),
-	// FS2 Input Color Space — 2 instances
+	// FS2 Input Color Space — 2 instances. Fallback labels; a connected unit names its own slots.
 	lut_in_color: choice('readwrite', [
 		[0, 'Rec. ITU-R BT.709'],
 		[1, 'Rec. ITU-R BT.2020'],
@@ -335,7 +335,7 @@ export const FA9600_CONTROLS: Record<string, ControlSpec> = {
 		[5, 'User 4'],
 		[6, 'User 5'],
 	]),
-	// FS2 Input Gamma (EOTF) — 2 instances
+	// FS2 Input Gamma (EOTF) — 2 instances. Fallback labels; a connected unit names its own slots.
 	lut_in_gamma: choice('readwrite', [
 		[1, 'User 01'],
 		[2, 'User 02'],
@@ -350,7 +350,7 @@ export const FA9600_CONTROLS: Record<string, ControlSpec> = {
 		[11, 'S-Log3 Live HDR'],
 		[13, 'SDR (SONY)'],
 	]),
-	// FS2 Output Color Space — 2 instances
+	// FS2 Output Color Space — 2 instances. Fallback labels; a connected unit names its own slots.
 	lut_out_color: choice('readwrite', [
 		[0, 'Rec. ITU-R BT.709'],
 		[1, 'Rec. ITU-R BT.2020'],
@@ -360,7 +360,7 @@ export const FA9600_CONTROLS: Record<string, ControlSpec> = {
 		[5, 'User 4'],
 		[6, 'User 5'],
 	]),
-	// FS2 Output Gamma (OETF) — 2 instances
+	// FS2 Output Gamma (OETF) — 2 instances. Fallback labels; a connected unit names its own slots.
 	lut_out_gamma: choice('readwrite', [
 		[1, 'User 01'],
 		[2, 'User 02'],

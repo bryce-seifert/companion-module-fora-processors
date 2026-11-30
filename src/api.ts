@@ -149,7 +149,7 @@ function buildWalkTargets(
 	const choiceLabels = new Map<string, ReadonlyMap<number, string>>()
 	for (const source of spec.choiceLabelSources) {
 		const into = new Map<number, string>(source.fixedLabels)
-		for (const key of source.controlKeys) choiceLabels.set(key, into)
+		for (const id of source.variableIds) choiceLabels.set(id, into)
 		for (const [id, path] of source.labelPaths) {
 			const segments = path.split(PATH_DELIMITER)
 			const leaf = segments.pop()
@@ -373,6 +373,30 @@ export class ForaApi {
 		this.#applyDeviceFit()
 	}
 
+	// A slot renamed on the unit (FA-9600 LUT/GMT import) relabels its choices without a reconnect.
+	// Only label paths that are also declared parameters are subscribed, so only those update live.
+	#updateChoiceLabel(path: string, value: Types.EmberValue | undefined): void {
+		if (typeof value !== 'string' || value.trim() === '') return
+		const label = value.trim()
+		for (const source of getModelSpec(this.#self.config.model).choiceLabelSources) {
+			for (const [choiceId, labelPath] of source.labelPaths) {
+				if (labelPath !== path) continue
+				const labels = new Map(this.#deviceFit.labels)
+				let changed = false
+				for (const variableId of source.variableIds) {
+					const current = labels.get(variableId)
+					if (current?.get(choiceId) === label) continue
+					labels.set(variableId, new Map(current).set(choiceId, label))
+					changed = true
+				}
+				if (!changed) return
+				this.#deviceFit = { ...this.#deviceFit, labels }
+				this.#applyDeviceFit()
+				return
+			}
+		}
+	}
+
 	// Relabelling replaces the definitions the walk resolved against; point what's already live at
 	// the new ones and reformat their values with the new labels.
 	#rebindDefinitions(): void {
@@ -392,6 +416,7 @@ export class ForaApi {
 					if (this.#client !== client) return // stale update from a superseded client
 					if (updated.contents.type !== Model.ElementType.Parameter) return
 					this.#updateDeviceFit(live, updated.contents)
+					this.#updateChoiceLabel(live.def.path, updated.contents.value)
 					live.latestRaw = updated.contents.value
 					this.#self.state.set(live.def.id, formatValue(live.def.control, updated.contents.value))
 				})

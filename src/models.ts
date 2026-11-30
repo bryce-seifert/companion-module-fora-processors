@@ -25,8 +25,8 @@ export interface ModelSpec {
 // Where a set of enum controls gets its labels. LUT slots are renameable, so their names belong to
 // the unit rather than our tables — the ids stay fixed, only the text is read.
 export interface ChoiceLabelSource {
-	/** Control keys whose enum labels these fill. */
-	readonly controlKeys: readonly string[]
+	/** Variable ids whose enum labels these fill. */
+	readonly variableIds: readonly string[]
 	/** Enum id -> `/`-delimited path of the string parameter naming it. */
 	readonly labelPaths: ReadonlyMap<number, string>
 	/** Ids the unit names wrongly or not at all, taken from the control-command manual instead. */
@@ -73,6 +73,31 @@ const COLOR_PRESET_LABELS = new Map([
 	[12, 'Preset 03: S-Gamut/Gamut3'],
 ])
 
+// Each FS names its own slots. Gamma User 01-10 are ids 1-10; the colour space ids 0-6 are all
+// named, the two standard colourimetries included.
+const fa9600LabelSources = (fs: 1 | 2): ChoiceLabelSource[] => {
+	const lut1d = `root/video/fs-${fs}/color-processor/gamma-color/lut-1d-color`
+	return [
+		{
+			variableIds: [`fs${fs}_lut_in_gamma`, `fs${fs}_lut_out_gamma`],
+			labelPaths: new Map(
+				Array.from({ length: 10 }, (_unused, index) => [
+					index + 1,
+					`${lut1d}/gamma-label/label-${pad2(index + 1)}/name`,
+				]),
+			),
+			fixedLabels: new Map(),
+		},
+		{
+			variableIds: [`fs${fs}_lut_in_color`, `fs${fs}_lut_out_color`],
+			labelPaths: new Map(
+				Array.from({ length: 7 }, (_unused, index) => [index, `${lut1d}/color-label/label-${pad2(index + 1)}/name`]),
+			),
+			fixedLabels: new Map(),
+		},
+	]
+}
+
 export const MODELS: Record<ModelId, ModelSpec> = {
 	'1616': {
 		id: '1616',
@@ -85,12 +110,12 @@ export const MODELS: Record<ModelId, ModelSpec> = {
 		truncatedDirectories: ['/gamma-color'],
 		choiceLabelSources: [
 			{
-				controlKeys: ['cp_in_gamma', 'cp_out_gamma'],
+				variableIds: ['cp_in_gamma', 'cp_out_gamma'],
 				labelPaths: gammaLabelPaths(),
 				fixedLabels: new Map(),
 			},
 			{
-				controlKeys: ['cp_in_color', 'cp_out_color'],
+				variableIds: ['cp_in_color', 'cp_out_color'],
 				labelPaths: colorLabelPaths(),
 				fixedLabels: COLOR_PRESET_LABELS,
 			},
@@ -104,11 +129,20 @@ export const MODELS: Record<ModelId, ModelSpec> = {
 		identity: { kind: 'parameter', path: 'processor/identity/deviceConfig/deviceID' },
 		deviceId: 'FA-9600',
 		truncatedDirectories: [],
-		choiceLabelSources: [],
+		choiceLabelSources: [...fa9600LabelSources(1), ...fa9600LabelSources(2)],
 		// Only FS1 with FA-964K in 4K/HD or 3D-LUT mode handles UHD: it alone offers the 2160 standard,
 		// Dual/Quad input link, and Back Color / SDI Output Mute split into Link and Sep. FS2, Dual HD
 		// mode and units without FA-964K offer the HD set.
-		perInstanceValueControls: ['loss_mode', 'standard', 'uhd_input_link'],
+		// FS1 and FS2 name their LUT slots separately, so those get a field each too.
+		perInstanceValueControls: [
+			'loss_mode',
+			'standard',
+			'uhd_input_link',
+			'lut_in_gamma',
+			'lut_out_gamma',
+			'lut_in_color',
+			'lut_out_color',
+		],
 	},
 }
 
