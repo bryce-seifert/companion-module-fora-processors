@@ -1,4 +1,4 @@
-import { choice, type EnumSpec } from './controls.js'
+import { choice, text, type EnumSpec } from './controls.js'
 import { FA1616_CONTROLS } from './fa1616-controls.js'
 import {
 	attachControls,
@@ -46,6 +46,13 @@ interface ColorProcVariant {
 	readonly groupName: string
 }
 
+const colorProcId = (n: number, lane: string, key: string, variant: ColorProcVariant | undefined): string =>
+	`cp_${pruTag(n)}_${laneTag(lane)}_${key}${variant ? `_${variant.value.replace(/-/g, '')}` : ''}`
+
+/** Ids of every PRU x lane instance of a video colour-processor parameter (no variant). */
+export const colorProcVariableIds = (key: string): string[] =>
+	PRU_VIDEO.flatMap((n) => LANES.map((lane) => colorProcId(n, lane, key, undefined)))
+
 // One parameter per PRU x lane. When `variant` is given, an extra selector dimension folds
 // sibling parameters (R/G/B, R-Y/G-Y/B-Y...) into the same action too.
 function addColorProc(
@@ -61,7 +68,7 @@ function addColorProc(
 		for (const lane of LANES) {
 			const base = `root/processor/video/color-processor/color-processor-${n}/color-processor-${n}${lane}`
 			defs.push({
-				id: `cp_${pruTag(n)}_${laneTag(lane)}_${key}${variant ? `_${variant.value.replace(/-/g, '')}` : ''}`,
+				id: colorProcId(n, lane, key, variant),
 				name: `CP ${name}${variant ? ` ${variant.label}` : ''} ${pruNameSuffix(n, lane)}`,
 				path: `${base}/${leaf}`,
 				category,
@@ -188,6 +195,38 @@ function colorProcessorDefinitions(): DefinitionDraft[] {
 	addColorProc(defs, PRU_VIDEO, 'out_gamma', 'Output Gamma (OETF)', 'gamma-color/out-gamma', CATEGORY.HDR_COLOR_SPACE)
 
 	return defs
+}
+
+const COLOR_PROCESSOR_COMMON = 'root/processor/video/color-processor/common'
+
+export const GAMMA_USER_SLOTS = 50
+export const COLOR_USER_SLOTS = 10
+
+// User gamma labels are split across three sibling nodes named for their span.
+export function gammaUserLabelPath(slot: number): string {
+	const [first, last] = slot <= 20 ? [1, 20] : slot <= 40 ? [21, 40] : [41, 50]
+	return `${COLOR_PROCESSOR_COMMON}/gamma-label/user-label-${pad(first, 2)}-${pad(last, 2)}/u-${pad(slot, 2)}/name`
+}
+
+export const gammaPresetLabelPath = (preset: number): string =>
+	`${COLOR_PROCESSOR_COMMON}/gamma-label/preset-label-01-20/p-${pad(preset, 2)}/name`
+
+export const colorUserLabelPath = (slot: number): string =>
+	`${COLOR_PROCESSOR_COMMON}/color-label/u-${pad(slot, 2)}/name`
+
+// The renameable 1D-LUT slot names, shared by every PRU and lane.
+function lutLabelDefinitions(): DefinitionDraft[] {
+	const label = (kind: string, slot: number, path: string): DefinitionDraft => ({
+		id: `cp_${kind}_label_${pad(slot, 2)}`,
+		name: `CP ${cap(kind)} Label User ${pad(slot, 2)}`,
+		path,
+		category: CATEGORY.METADATA_LABELING,
+		control: text('read'),
+	})
+	return [
+		...range(1, GAMMA_USER_SLOTS).map((slot) => label('gamma', slot, gammaUserLabelPath(slot))),
+		...range(1, COLOR_USER_SLOTS).map((slot) => label('color', slot, colorUserLabelPath(slot))),
+	]
 }
 
 function synchronizerDefinitions(): DefinitionDraft[] {
@@ -445,6 +484,7 @@ export function buildFa1616Definitions(): VariableDefinition[] {
 	return attachControls(
 		[
 			...colorProcessorDefinitions(),
+			...lutLabelDefinitions(),
 			...synchronizerDefinitions(),
 			...freezeDefinitions(),
 			...pathDefinitions(),

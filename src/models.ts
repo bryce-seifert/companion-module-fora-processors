@@ -1,3 +1,13 @@
+import {
+	COLOR_USER_SLOTS,
+	colorProcVariableIds,
+	colorUserLabelPath,
+	GAMMA_USER_SLOTS,
+	gammaPresetLabelPath,
+	gammaUserLabelPath,
+} from './definitions/fa1616.js'
+import { pad, range } from './definitions/shared.js'
+
 export type ModelId = '1616' | '9600'
 
 // Where a model reports its identity. The FA-9600 exposes a deviceID parameter; the FA-1616 has
@@ -33,39 +43,18 @@ export interface ChoiceLabelSource {
 	readonly fixedLabels: ReadonlyMap<number, string>
 }
 
-const COLOR_PROCESSOR_COMMON = 'root/processor/video/color-processor/common'
-
-const pad2 = (value: number): string => String(value).padStart(2, '0')
-
 // Gamma slots: User 01-50 at 0-49, Preset 01-10 at 50-59 (the manual documents these one higher;
-// the unit refuses 60). User labels are split across three sibling nodes named for their span.
-const gammaLabelPaths = (): Map<number, string> => {
-	const paths = new Map<number, string>()
-	for (const [first, last] of [
-		[1, 20],
-		[21, 40],
-		[41, 50],
-	]) {
-		const group = `user-label-${pad2(first)}-${pad2(last)}`
-		for (let id = first; id <= last; id++) {
-			paths.set(id - 1, `${COLOR_PROCESSOR_COMMON}/gamma-label/${group}/u-${pad2(id)}/name`)
-		}
-	}
-	for (let preset = 1; preset <= 10; preset++) {
-		paths.set(49 + preset, `${COLOR_PROCESSOR_COMMON}/gamma-label/preset-label-01-20/p-${pad2(preset)}/name`)
-	}
-	return paths
-}
+// the unit refuses 60).
+const gammaLabelPaths = (): Map<number, string> =>
+	new Map([
+		...range(1, GAMMA_USER_SLOTS).map((slot): [number, string] => [slot - 1, gammaUserLabelPath(slot)]),
+		...range(1, 10).map((preset): [number, string] => [49 + preset, gammaPresetLabelPath(preset)]),
+	])
 
 // Colour space slots: User 01-10 at 0-9, three fixed colourimetries at 10-12. `color-label/p-01..03`
 // exists but mirrors the user names, so the presets are labelled from the manual instead.
 const colorLabelPaths = (): Map<number, string> =>
-	new Map(
-		Array.from({ length: 10 }, (_unused, index) => [
-			index,
-			`${COLOR_PROCESSOR_COMMON}/color-label/u-${pad2(index + 1)}/name`,
-		]),
-	)
+	new Map(range(1, COLOR_USER_SLOTS).map((slot): [number, string] => [slot - 1, colorUserLabelPath(slot)]))
 
 const COLOR_PRESET_LABELS = new Map([
 	[10, 'Preset 01: ITU-R BT.709'],
@@ -83,7 +72,7 @@ const fa9600LabelSources = (fs: 1 | 2): ChoiceLabelSource[] => {
 			labelPaths: new Map(
 				Array.from({ length: 10 }, (_unused, index) => [
 					index + 1,
-					`${lut1d}/gamma-label/label-${pad2(index + 1)}/name`,
+					`${lut1d}/gamma-label/label-${pad(index + 1, 2)}/name`,
 				]),
 			),
 			fixedLabels: new Map(),
@@ -91,7 +80,7 @@ const fa9600LabelSources = (fs: 1 | 2): ChoiceLabelSource[] => {
 		{
 			variableIds: [`fs${fs}_lut_in_color`, `fs${fs}_lut_out_color`],
 			labelPaths: new Map(
-				Array.from({ length: 7 }, (_unused, index) => [index, `${lut1d}/color-label/label-${pad2(index + 1)}/name`]),
+				Array.from({ length: 7 }, (_unused, index) => [index, `${lut1d}/color-label/label-${pad(index + 1, 2)}/name`]),
 			),
 			fixedLabels: new Map(),
 		},
@@ -110,12 +99,12 @@ export const MODELS: Record<ModelId, ModelSpec> = {
 		truncatedDirectories: ['/gamma-color'],
 		choiceLabelSources: [
 			{
-				variableIds: ['cp_in_gamma', 'cp_out_gamma'],
+				variableIds: [...colorProcVariableIds('in_gamma'), ...colorProcVariableIds('out_gamma')],
 				labelPaths: gammaLabelPaths(),
 				fixedLabels: new Map(),
 			},
 			{
-				variableIds: ['cp_in_color', 'cp_out_color'],
+				variableIds: [...colorProcVariableIds('in_color'), ...colorProcVariableIds('out_color')],
 				labelPaths: colorLabelPaths(),
 				fixedLabels: COLOR_PRESET_LABELS,
 			},
