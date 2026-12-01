@@ -7,6 +7,23 @@ import { DeadlineError, errorMessage, withDeadline } from './util.js'
 // element types), so take it from the signature that consumes it.
 export type DirFieldMask = Parameters<EmberClient['getDirectory']>[1]
 
+export function numericPath(node: Model.NumberedTreeNode<Model.EmberElement>): string {
+	const segments: number[] = []
+	let current: Model.TreeElement<Model.EmberElement> | undefined = node
+	while (current && 'number' in current) {
+		segments.unshift((current as Model.NumberedTreeNode<Model.EmberElement>).number)
+		current = current.parent
+	}
+	return segments.join('.')
+}
+
+// emberplus-connection sends a command with the node's full contents attached; the units treat the
+// value riding along as a write, which re-applies dependent defaults. Address a parameter by path
+// instead whenever a command goes to it (subscribe, getDirectory).
+export function pathOnly(node: Model.NumberedTreeNode<Model.Parameter>): Model.QualifiedElement<Model.Parameter> {
+	return new Model.QualifiedElementImpl(numericPath(node), { type: Model.ElementType.Parameter } as Model.Parameter)
+}
+
 export interface WalkOptions {
 	readonly concurrency: number
 	// A task that times out is re-queued at the back; without this a single dropped directory
@@ -134,7 +151,7 @@ export async function walkTree<M extends WalkMember>(
 		}
 	}
 
-	const listDirectory = async (node: Model.NumberedTreeNode<Model.EmberElement>, mask?: DirFieldMask): Promise<void> =>
+	const listDirectory = async (node: Parameters<EmberClient['getDirectory']>[0], mask?: DirFieldMask): Promise<void> =>
 		withDeadline(
 			(async () => {
 				await (
@@ -158,7 +175,7 @@ export async function walkTree<M extends WalkMember>(
 			stats.requested++
 			stats.filled++
 			try {
-				await listDirectory(child)
+				await listDirectory(pathOnly(child as Model.NumberedTreeNode<Model.Parameter>))
 			} catch (error) {
 				cb.log(
 					'debug',

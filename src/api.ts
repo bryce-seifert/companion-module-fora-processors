@@ -13,7 +13,7 @@ import {
 	type VariableDefinition,
 } from './state.js'
 import { errorMessage, withDeadline } from './util.js'
-import { walkTree, type DirFieldMask } from './walk.js'
+import { numericPath, pathOnly, walkTree, type DirFieldMask } from './walk.js'
 
 const RECONNECT_INTERVAL_MS = 5000
 const POPULATE_CONCURRENCY = 64
@@ -68,22 +68,6 @@ async function runPool<T>(items: readonly T[], limit: number, worker: (item: T) 
 		}
 	})
 	await Promise.all(runners)
-}
-
-function numericPath(node: Model.NumberedTreeNode<Model.EmberElement>): string {
-	const segments: number[] = []
-	let current: Model.TreeElement<Model.EmberElement> | undefined = node
-	while (current && 'number' in current) {
-		segments.unshift((current as Model.NumberedTreeNode<Model.EmberElement>).number)
-		current = current.parent
-	}
-	return segments.join('.')
-}
-
-// emberplus-connection sends a command with the node's full contents attached; the units treat the
-// value riding along as a write, which re-applies dependent defaults. Address by path instead.
-function subscribeTarget(node: Model.NumberedTreeNode<Model.Parameter>): Model.QualifiedElement<Model.Parameter> {
-	return new Model.QualifiedElementImpl(numericPath(node), { type: Model.ElementType.Parameter } as Model.Parameter)
 }
 
 // The decoder settles on `Null` when a listing gives it no parameterType, which would encode the
@@ -412,7 +396,7 @@ export class ForaApi {
 	async #subscribeAll(client: EmberClient): Promise<void> {
 		await runPool([...this.#live.values()], POPULATE_CONCURRENCY, async (live) => {
 			try {
-				await client.subscribe(subscribeTarget(live.node), (updated) => {
+				await client.subscribe(pathOnly(live.node), (updated) => {
 					if (this.#client !== client) return // stale update from a superseded client
 					if (updated.contents.type !== Model.ElementType.Parameter) return
 					this.#updateDeviceFit(live, updated.contents)
@@ -547,13 +531,33 @@ export class ForaApi {
 			'root getDirectory',
 		)
 
-		const identityPath = spec.identity.kind === 'parameter' ? spec.identity.path : spec.identity.root
+		// getElementByPath also lists a parameter it ends on, with the parameter's value attached (see
+		// `pathOnly`), so stop at the identity parameter's parent and list that instead.
+		const segments = (spec.identity.kind === 'parameter' ? spec.identity.path : spec.identity.root).split(
+			PATH_DELIMITER,
+		)
+		const leaf = spec.identity.kind === 'parameter' ? segments.pop() : undefined
 		const node = await withDeadline(
-			client.getElementByPath(identityPath, undefined, PATH_DELIMITER),
+			client.getElementByPath(segments.join(PATH_DELIMITER), undefined, PATH_DELIMITER),
 			REQUEST_DEADLINE_MS,
 			'identity lookup',
 		)
-		const contents = node?.contents
+		let element: Model.TreeElement<Model.EmberElement> | undefined = node
+		if (node && leaf !== undefined) {
+			await withDeadline(
+				(async () => {
+					await (
+						await client.getDirectory(node as Model.NumberedTreeNode<Model.EmberElement>)
+					).response
+				})(),
+				REQUEST_DEADLINE_MS,
+				'identity lookup',
+			)
+			element = Object.values(node.children ?? {}).find(
+				(child) => 'identifier' in child.contents && child.contents.identifier === leaf,
+			)
+		}
+		const contents = element?.contents
 		if (!contents) return undefined
 
 		const raw = this.#identityRawValue(spec, contents)
